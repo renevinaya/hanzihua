@@ -71,6 +71,14 @@ The `--extra display` flag installs the additional dependencies needed to drive 
 
 The repository does not ship a lockfile, so `uv sync` always resolves and installs the latest versions of the dependencies. To update an existing installation later, run `uv sync --upgrade --extra display`.
 
+PyPI has no prebuilt Pillow wheels for the 32-bit Raspberry Pi OS (armv7), so building it from source fails without the image library headers. Use the prebuilt wheels from [piwheels](https://www.piwheels.org/) instead:
+
+```bash
+export UV_EXTRA_INDEX_URL=https://www.piwheels.org/simple
+export UV_INDEX_STRATEGY=unsafe-best-match
+uv sync --extra display
+```
+
 ## Configuration
 
 [Pleco](https://www.pleco.com/) is a Chinese dictionary and flashcard app. Hanzihua reads the Pleco flashcard database backup from AWS S3 to determine which words to display.

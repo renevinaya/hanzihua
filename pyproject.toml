@@ -20,6 +20,9 @@ dev = [
 ]
 display = [
     "gpiozero",
+    # Pin backend for gpiozero; without it gpiozero falls back to the
+    # deprecated sysfs interface, which fails on current kernels
+    "lgpio",
     "spidev",
 ]
 
