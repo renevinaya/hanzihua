@@ -69,6 +69,8 @@ uv sync --extra display
 
 The `--extra display` flag installs the additional dependencies needed to drive the e-Paper display via SPI. If you only want to generate pages without displaying them, `uv sync` is sufficient.
 
+The repository does not ship a lockfile, so `uv sync` always resolves and installs the latest versions of the dependencies. To update an existing installation later, run `uv sync --upgrade --extra display`.
+
 ## Configuration
 
 [Pleco](https://www.pleco.com/) is a Chinese dictionary and flashcard app. Hanzihua reads the Pleco flashcard database backup from AWS S3 to determine which words to display.

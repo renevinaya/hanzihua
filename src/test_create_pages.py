@@ -9,12 +9,14 @@ then runs the real page-generation pipeline and checks the produced GIFs.
 """
 import gzip
 import os
+import shutil
 import sqlite3
 import sys
 import tempfile
 from unittest import mock
 
-from PIL import ImageFont
+import idna
+from PIL import Image, ImageFont
 
 SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -62,14 +64,13 @@ def fake_cedict_response():
 
 
 def fake_boto3_client(db_path):
+    """Factory for a fake boto3 S3 client that serves the local test DB."""
     def _client(*_args, **_kwargs):
         client = mock.MagicMock()
         client.list_objects_v2.return_value = {"Contents": [{"Key": "pleco/backup.db"}]}
 
-        def _download(Bucket, Key, Filename):  # noqa: N803 (match boto3 kwargs)
-            import shutil
-
-            shutil.copyfile(db_path, Filename)
+        def _download(**kwargs):
+            shutil.copyfile(db_path, kwargs["Filename"])
 
         client.download_file.side_effect = _download
         return client
@@ -79,8 +80,6 @@ def fake_boto3_client(db_path):
 
 def check_idna() -> None:
     """Confirm the upgraded idna is importable, recent, and functional."""
-    import idna
-
     print(f"idna version: {idna.__version__}")
     major, minor = (int(x) for x in idna.__version__.split(".")[:2])
     assert (major, minor) >= (3, 15), f"idna {idna.__version__} is below the secure floor 3.15"
@@ -90,6 +89,7 @@ def check_idna() -> None:
 
 
 def main() -> int:
+    """Run the page generation with stubbed I/O and verify the output."""
     check_idna()
 
     # Local fallback fonts (container lacks the hardcoded Noto CJK fonts).
@@ -97,7 +97,7 @@ def main() -> int:
     sans = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
     real_truetype = ImageFont.truetype
 
-    def patched_truetype(path, size, *a, **k):
+    def patched_truetype(path, size, *_args, **_kwargs):
         if "CJK" in path or "Serif" in path:
             return real_truetype(serif, size)
         return real_truetype(sans, size)
@@ -124,7 +124,7 @@ def main() -> int:
              mock.patch("boto3.client", side_effect=fake_boto3_client(db_path)), \
              mock.patch("requests.get", return_value=fake_cedict_response()):
             # Importing the module runs get_ce_ccdict() and main() (page generation).
-            import create_pages  # noqa: F401
+            import create_pages  # noqa: F401  # pylint: disable=import-outside-toplevel,unused-import
     finally:
         os.chdir(cwd)
         os.unlink(db_path)
@@ -133,8 +133,6 @@ def main() -> int:
     print(f"Generated page images: {gifs}")
     assert gifs, "No vocabulary page images were generated!"
     # Verify the files are valid, non-empty images of the expected size.
-    from PIL import Image
-
     for g in gifs:
         with Image.open(os.path.join(out_dir, g)) as im:
             assert im.size == (640, 384), f"{g} has unexpected size {im.size}"

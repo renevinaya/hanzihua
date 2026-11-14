@@ -6,6 +6,7 @@ Link it in /etc/cron.monthly to run it monthly. Should be run as non-root.
 
 import re
 import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import os
@@ -46,7 +47,8 @@ def main() -> None:
 
     download_database(pleco_database_file)
 
-    with sqlite3.connect(pleco_database_file) as database:
+    # sqlite3's context manager only commits; closing() actually closes the connection
+    with closing(sqlite3.connect(pleco_database_file)) as database:
         # Get categories of flash cards, which are currently selected for learning
         category_entries = database.cursor().execute(
             "select propvalue from pleco_flash_profilesettings "
@@ -85,15 +87,17 @@ def main() -> None:
 
 
 def download_database(pleco_database_file: str) -> None:
+    """
+    Downloads the most recent Pleco database backup from S3
+    """
     s3 = boto3.client("s3", region_name=config.REGION)
     databases = s3.list_objects_v2(
         Bucket=config.BUCKET,
         Prefix=config.PREFIX,
     )
-    latest_database = databases.get("Contents", [])[0].get("Key", "")
-    for database in databases.get("Contents", []):
-        if database.get("Key", "") > latest_database:
-            latest_database = database.get("Key", "")
+    latest_database = max(
+        database.get("Key", "") for database in databases.get("Contents", [])
+    )
     print("Latest database:", latest_database)
     s3.download_file(
         Bucket=config.BUCKET,
@@ -164,7 +168,8 @@ def get_ce_ccdict() -> Dict[str, str]:
     Downloads database with translations and cleans the translations
     """
     ce_ccdict: Dict[str, str] = {}
-    with requests.get(URL_CC_CEDICT_DATABASE) as r:
+    with requests.get(URL_CC_CEDICT_DATABASE, timeout=60) as r:
+        r.raise_for_status()
         ce_ccdict_bytes: bytes = gzip.decompress(r.content)
         for entry_bytes in ce_ccdict_bytes.split(b"\n"):
             line: str = entry_bytes.decode()

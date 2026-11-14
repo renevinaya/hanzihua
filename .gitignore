@@ -2,3 +2,5 @@ typings/**
 out/**
 src/config.py
 src/__pycache__/**
+uv.lock
+src/out/**

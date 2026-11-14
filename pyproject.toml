@@ -29,3 +29,17 @@ display = [
 constraint-dependencies = [
     "idna>=3.15",
 ]
+
+[[tool.mypy.overrides]]
+# Hardware libraries only exist on the target boards (Raspberry Pi, Jetson, ...)
+module = ["spidev", "gpiozero", "Jetson.*", "Hobot.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Vendored Waveshare driver code
+module = ["waveshare_epd.*"]
+ignore_errors = true
+
+[tool.pylint.main]
+# Vendored Waveshare driver code
+ignore = ["waveshare_epd"]
