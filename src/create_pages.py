@@ -10,6 +10,7 @@ from contextlib import closing
 import sys
 import tempfile
 import os
+import pathlib
 import gzip
 from typing import Union, Dict, List
 import requests
@@ -21,6 +22,7 @@ from PIL import ImageFont
 import config
 
 # Settings
+OUT_DIR = pathlib.Path(__file__).resolve().parent / "out"
 URL_CC_CEDICT_DATABASE: str = (
     "https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz"
 )
@@ -43,7 +45,8 @@ def main() -> None:
     Main function, which downloads the Pleco Database and creates the pages for each day
     """
     # Download Database
-    _, pleco_database_file = tempfile.mkstemp(prefix="hanzihua-")
+    fd, pleco_database_file = tempfile.mkstemp(prefix="hanzihua-")
+    os.close(fd)
 
     download_database(pleco_database_file)
 
@@ -69,12 +72,14 @@ def main() -> None:
         # Get flash cards sorted by score hw=Chinese pron=Pronunciation, defn=Definition
         cards = database.cursor().execute(
             "select c.hw, c.pron, c.defn "
-            + "from pleco_flash_scores_1 s, pleco_flash_cards c, pleco_flash_categoryassigns ca "
-            + "where c.id = s.card and c.id = ca.card and ca.cat IN("
+            + "from pleco_flash_scores_1 s, pleco_flash_cards c "
+            + "where c.id = s.card and c.id in ("
+            + "select card from pleco_flash_categoryassigns where cat in ("
             + categories
-            + ") order by s.score limit 60"
-        )
+            + ")) order by s.score limit 60"
+        ).fetchall()
 
+        OUT_DIR.mkdir(exist_ok=True)
         day_of_month: int = 1
         for hw, pron, defn in cards:
             # Try to create page
@@ -146,7 +151,7 @@ def create_page(day_of_month: int, defn: str, hw: str, pron: str) -> bool:
     draw_centered_text(CENTER_HEIGHT - 30, hw, FONT_CHINESE, draw)
     draw_centered_text(CENTER_HEIGHT - 150, pron, FONT_LATIN, draw)
     draw_centered_text(CENTER_HEIGHT + 150, defn, FONT_LATIN, draw)
-    image.save(f"out/{day_of_month}.gif")
+    image.save(OUT_DIR / f"{day_of_month}.gif")
     image.close()
     return True
 

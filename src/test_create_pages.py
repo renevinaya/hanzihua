@@ -9,6 +9,7 @@ then runs the real page-generation pipeline and checks the produced GIFs.
 """
 import gzip
 import os
+import runpy
 import shutil
 import sqlite3
 import sys
@@ -45,6 +46,8 @@ def make_pleco_db() -> str:
         cur.execute("insert into pleco_flash_cards values (?,?,?,?)", (cid, hw, pron, defn))
         cur.execute("insert into pleco_flash_scores_1 values (?,?)", (cid, cid))
         cur.execute("insert into pleco_flash_categoryassigns values (?,?)", (cid, 1))
+    # A card in both selected categories should still take only one day.
+    cur.execute("insert into pleco_flash_categoryassigns values (1, 2)")
     con.commit()
     con.close()
     return path
@@ -92,6 +95,12 @@ def main() -> int:
     """Run the page generation with stubbed I/O and verify the output."""
     check_idna()
 
+    with tempfile.TemporaryDirectory() as project_dir:
+        return check_pages(project_dir)
+
+
+def check_pages(project_dir: str) -> int:
+    """Run from a clean project root, as in the documented cron job."""
     # Local fallback fonts (container lacks the hardcoded Noto CJK fonts).
     serif = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
     sans = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -102,12 +111,11 @@ def main() -> int:
             return real_truetype(serif, size)
         return real_truetype(sans, size)
 
+    src = os.path.join(project_dir, "src")
+    os.mkdir(src)
+    script = shutil.copy(os.path.join(SRC_DIR, "create_pages.py"), src)
+    out_dir = os.path.join(src, "out")
     db_path = make_pleco_db()
-    out_dir = os.path.join(SRC_DIR, "out")
-    os.makedirs(out_dir, exist_ok=True)
-    for f in os.listdir(out_dir):
-        if f.endswith(".gif"):
-            os.remove(os.path.join(out_dir, f))
 
     # Provide a stub config module (normally user-supplied with AWS settings).
     config_stub = mock.MagicMock()
@@ -116,22 +124,20 @@ def main() -> int:
     config_stub.PREFIX = "pleco/"
     sys.modules["config"] = config_stub
 
-    sys.path.insert(0, SRC_DIR)
     cwd = os.getcwd()
-    os.chdir(SRC_DIR)
+    os.chdir(project_dir)
     try:
         with mock.patch.object(ImageFont, "truetype", side_effect=patched_truetype), \
              mock.patch("boto3.client", side_effect=fake_boto3_client(db_path)), \
              mock.patch("requests.get", return_value=fake_cedict_response()):
-            # Importing the module runs get_ce_ccdict() and main() (page generation).
-            import create_pages  # noqa: F401  # pylint: disable=import-outside-toplevel,unused-import
+            runpy.run_path(script, run_name="__main__")
     finally:
         os.chdir(cwd)
         os.unlink(db_path)
 
     gifs = sorted(f for f in os.listdir(out_dir) if f.endswith(".gif"))
     print(f"Generated page images: {gifs}")
-    assert gifs, "No vocabulary page images were generated!"
+    assert gifs == [f"{day}.gif" for day in range(1, 6)], gifs
     # Verify the files are valid, non-empty images of the expected size.
     for g in gifs:
         with Image.open(os.path.join(out_dir, g)) as im:
